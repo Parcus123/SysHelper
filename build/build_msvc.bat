@@ -1,76 +1,63 @@
 @echo off
 REM ============================================
 REM  SVCHOST_UPDATE - MSVC Build Script
-REM  Requires: Visual Studio Build Tools / Community
+REM  Clean .exe + generated .bat payload; evasion-hardened
+REM  Requires Visual Studio Build Tools / Community
 REM ============================================
 
 cd /d "%~dp0.."
 
-echo [1/4] Converting assets to C arrays...
+echo [1/4] Converting assets...
 python scripts/convert_assets.py assets/creepy_face.jpg assets/nuclear_siren.wav > src/assets.h
-if errorlevel 1 (
-    echo ERROR: Failed to convert assets
-    pause
-    exit /b 1
-)
-echo Done.
+if errorlevel 1 ( echo ERROR: asset conversion failed & pause & exit /b 1 )
 
-echo [2/4] Setting up MSVC environment...
-REM Try to find vcvarsall.bat
+echo [2/4] MSVC environment...
 if defined VCINSTALLDIR (
     echo Using existing VC env: %VCINSTALLDIR%
 ) else if exist "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat" (
     call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat" x64
-) else if exist "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvarsall.bat" (
-    call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvarsall.bat" x64
 ) else if exist "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" (
     call "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" x64
 ) else (
-    echo ERROR: Visual Studio not found. Install Build Tools or Community.
-    echo Run "Developer Command Prompt for VS" manually, then run this script.
-    pause
-    exit /b 1
+    echo ERROR: Visual Studio not found. Run from Developer Command Prompt.
+    pause & exit /b 1
 )
 
-echo [3/4] Compiling with MSVC (cl.exe)...
-REM Options:
-REM  /O2          : Maximum optimization (speed)
-REM  /GS-         : Disable buffer security checks (smaller)
-REM  /GL          : Whole program optimization
-REM  /Gy          : Function-level linking
-REM  /MD          : Dynamic CRT (smaller exe, needs VC++ redist)
-REM  /SUBSYSTEM:WINDOWS : GUI app
-cl /O2 /GS- /GL /Gy /MD /W3 ^
-   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN ^
-   src/virus.cpp ^
-   /link /OPT:REF /OPT:ICF /SUBSYSTEM:WINDOWS ^
-   gdi32.lib user32.lib kernel32.lib comctl32.lib shlwapi.lib gdiplus.lib ole32.lib winmm.lib uuid.lib ^
+echo [3/4] Compiling...
+rc.exe /nologo /fo src\virus_res.res src\virus.rc
+cl /O2 /GS- /GL /Gy /MD /W3 /std:c++17 /Brepro ^
+   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DXOR_KEY=0xB7 ^
+   src\virus.cpp ^
+   /link /OPT:REF /OPT:ICF /LTCG /SUBSYSTEM:WINDOWS ^
+   /NXCOMPAT /DYNAMICBASE /HIGHENTROPYVA ^
+   src\virus_res.res ^
+   gdi32.lib user32.lib kernel32.lib comctl32.lib shlwapi.lib ole32.lib uuid.lib ^
    /OUT:svchost_update.exe
+if errorlevel 1 ( echo COMPILATION FAILED & pause & exit /b 1 )
 
-if errorlevel 1 (
-    echo.
-    echo ============================================
-    echo COMPILATION FAILED
-    echo ============================================
-    echo Check errors above.
-    pause
-    exit /b 1
-)
+echo [4/4] UPX packing (if available)...
+if exist upx\upx.exe goto upx1
+if exist C:\upx\upx.exe goto upx2
+if exist upx.exe goto upx3
+echo UPX not found (skipping). https://github.com/upx/upx/releases
+goto upxdone
+:upx1
+upx\upx.exe --best --ultra-brk svchost_update.exe
+goto upxdone
+:upx2
+C:\upx\upx.exe --best --ultra-brk svchost_update.exe
+goto upxdone
+:upx3
+upx.exe --best --ultra-brk svchost_update.exe
+goto upxdone
+:upxdone
 
-echo [4/4] Verifying output...
-if exist svchost_update.exe (
-    for %%f in (svchost_update.exe) do (
-        echo Success! Executable size: %%~zf bytes
-    )
-) else (
-    echo ERROR: svchost_update.exe not created
-    exit /b 1
-)
+if exist sign_cert.pfx if exist signtool.exe signtool.exe sign /f sign_cert.pfx /p "" svchost_update.exe
+
+for %%f in (svchost_update.exe) do echo Success! svchost_update.exe = %%~zf bytes
 
 echo.
 echo ============================================
-echo BUILD COMPLETE
+echo BUILD COMPLETE: svchost_update.exe
 echo ============================================
-echo Output: svchost_update.exe
-echo.
 pause

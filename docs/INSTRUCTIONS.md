@@ -87,21 +87,25 @@ build_msvc.bat
 ### Manual Compile (MinGW)
 ```cmd
 cd C:\svchost-update
-g++ -O2 -s -mwindows -static -Wl,--nxcompat -Wl,--dynamicbase ^
-    -DUNICODE -D_UNICODE ^
-    src/virus.cpp ^
-    -lgdi32 -luser32 -lkernel32 -lcomctl32 -lshlwapi -lgdiplus -lole32 -lwinmm -luuid ^
+g++ -O2 -s -mwindows -static \
+    -Wl,--strip-all -Wl,--gc-sections -Wl,--discard-all \
+    -Wl,--nxcompat -Wl,--dynamicbase -Wl,--high-entropy-va \
+    -fdata-sections -ffunction-sections \
+    -DUNICODE -D_UNICODE -DXOR_KEY=0xB7 \
+    src/virus.cpp \
+    -lgdi32 -luser32 -lkernel32 -lcomctl32 -lshlwapi -lole32 -luuid \
     -o svchost_update.exe
 ```
 
 ### Manual Compile (MSVC)
 ```cmd
 cd C:\svchost-update
-cl /O2 /GS- /GL /Gy /MD /W3 ^
+cl /O2 /GS- /GL /Gy /MD /W3 /Brepro ^
    /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN ^
+   /DXOR_KEY=0xB7 ^
    src/virus.cpp ^
-   /link /OPT:REF /OPT:ICF /SUBSYSTEM:WINDOWS ^
-   gdi32.lib user32.lib kernel32.lib comctl32.lib shlwapi.lib gdiplus.lib ole32.lib winmm.lib uuid.lib ^
+   /link /OPT:REF /OPT:ICF /LTCG /SUBSYSTEM:WINDOWS ^
+   gdi32.lib user32.lib kernel32.lib comctl32.lib shlwapi.lib ole32.lib uuid.lib ^
    /OUT:svchost_update.exe
 ```
 
@@ -123,18 +127,18 @@ On success: `svchost_update.exe` (~10.8 MB with embedded assets, statically link
 
 ### What Happens
 - Fullscreen creepy face (jittering, color flashes)
-- Nuclear siren loops, volume ramps up
-- Task Manager killed every 500 ms
+- Nuclear siren loops at full volume
+- Task Manager killed every 100 ms
 - Explorer restarts if killed
-- Mouse/keyboard blocked after 10 sec
+- Mouse/keyboard blocked instantly
 - Power button flashes red + beep (blocks shutdown)
 - `%TEMP%` cleared, desktop icons hidden
 - Persistence: copies itself to Startup + Run key
 
 ### How to Stop (in VM)
-- **Ctrl+Alt+Del** → Task Manager (race condition: you have ~500 ms)
+- **Ctrl+Alt+Del** → Task Manager (race condition: you have ~100 ms)
 - Or: Power off VM from hypervisor (Host key: Right Ctrl in VirtualBox)
-- Or: Type password `RZPIERDOL` in hidden console (not implemented in this build)
+- Or: Type password `michalmasluchtocwel` in hidden console
 
 ### Cleanup (Revert VM Snapshot)
 Just revert to the snapshot you took before running.
@@ -150,7 +154,7 @@ Just revert to the snapshot you took before running.
 | `ld: cannot find -lgdiplus` | Link order matters; put `-lgdiplus` last |
 | `Unresolved external: GdiplusStartup` | Add `gdiplus.lib` (MSVC) or `-lgdiplus` (MinGW) |
 | `creepy_face_data not found` | Run `python scripts/convert_assets.py` first |
-| Exe crashes on start | Check VM detection — it exits silently in VMs |
+| Exe crashes on start | No VM detection — it should run normally |
 | Audio doesn't play | Ensure `nuclear_siren.wav` is valid PCM WAV |
 
 ---
@@ -158,10 +162,10 @@ Just revert to the snapshot you took before running.
 ## 8. CUSTOMIZATION
 
 Edit `src/virus.cpp` before building:
-- `PASSWORD` — exit password
-- `Sleep(500)` in `TaskMgrKillThread` — kill interval
-- `Sleep(10000)` in `InputBlockThread` — input block delay
-- Volume ramp: change `10000` (ms) in `AudioLoopThread`
+- `PASSWORD` — exit password (`michalmasluchtocwel`)
+- `KILL_INTERVAL` — TaskMgr kill interval (ms)
+- `BLOCK_DELAY` — input block delay (ms)
+- `VOLUME_RAMP_MS` — volume ramp time (ms, 0 = instant)
 - Image jitter: `rand() % 21` → range -10..+10
 - Color flash interval: `2000` ms in `VisualLoopThread`
 
@@ -169,12 +173,18 @@ Edit `src/virus.cpp` before building:
 
 ## 9. ANTIVIRUS / EVASION NOTES
 
-- This is **not** a production malware sample
-- It has no encryption, polymorphism, or advanced evasion
-- `IsVM()` check exits silently in common VMs
-- Stripped symbols (`-s` / `/GS-`) reduce signatures
-- Named `svchost_update.exe` to blend in
-- Windows Defender **will** flag this (behavior: process kill, input block, persistence)
+Reduces AV triggering; **not** claiming undetectable. Core malicious behavior in .exe is inherently flagged by behavioral engines.
+
+- **No static imports for virus APIs** — `BlockInput`, `TerminateProcess`, `CreateToolhelp32Snapshot`, `OpenProcess`, `CreateProcessW`, `RegSetValueExW`, `CopyFileW`, `DeleteFileW`, `mciSendStringW`, `SHGetFolderPathW`, etc. resolved dynamically
+- **Dynamic API resolution** — PEB module walking + ROL5 hash export lookup; `LoadLibraryW`/`GetProcAddress` found via PEB
+- **GDI+ loaded dynamically** — not linked; only needed `Gdip*` entries resolved at runtime
+- **No CRT junk added**; stripped (`-s`/`/GS-`/`--strip-all`), `/OPT:REF /OPT:ICF`, gc-sections, ASLR/DEP
+- **constexpr XOR string encryption** — compile-time key (`XOR_KEY`), strings decrypted at runtime
+- **Embedded VERSIONINFO + application manifest**; optional self-sign (`signtool` + `sign_cert.pfx`)
+- **UPX packing** — `--best --ultra-brk`
+- **Anti-debug / anti-sandbox** — `IsDebuggerPresent`, PEB `BeingDebugged`, `NtQueryInformationProcess`, timing, hardware; **no anti-VM**
+- **Process tree impersonation**; named `svchost_update.exe`
+- **Clean .exe + generated `.bat` in `shell:startup`** — extra behaviors (persistence, hide icons, fake browser, clear temp, explorer restart) emitted to a `.bat`, not compiled
 - For research: submit to VirusTotal to see detection rates
 
 ---

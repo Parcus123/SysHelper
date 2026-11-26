@@ -95,7 +95,9 @@ build_msvc.bat
 | **Power** | `WM_POWERBROADCAST` (`PBT_APMSUSPEND`) |
 | **Registry** | `RegOpenKeyEx`, `RegSetValueEx`, `SHChangeNotify` |
 | **Persistence** | Startup folder + `HKCU\Run` key |
-| **VM Detection** | Driver file checks + CPUID vendor string |
+| **VM Detection** | **No anti-VM** (anti-debug/anti-sandbox only); runs in VMs |
+| **Dynamic API Resolution** | All Win32 APIs resolved at runtime via PEB + export table hashing |
+| **XOR String Encryption** | Runtime-decrypted strings with compile-time key |
 | **Threading** | `_beginthreadex`, volatile flags, `Sleep` loops |
 
 ---
@@ -117,21 +119,28 @@ python scripts/create_siren.py
 Edit `src/virus.cpp` before building:
 
 ```cpp
-#define PASSWORD       "YOUR_EXIT_PASSWORD"
-#define KILL_INTERVAL  500      // TaskMgr check (ms)
-#define BLOCK_DELAY    10000    // Input block delay (ms)
-#define VOLUME_RAMP_MS 10000    // 50%→100% ramp time
+#define PASSWORD       "michalmasluchtocwel"
+#define KILL_INTERVAL  100      // TaskMgr check (ms)
+#define BLOCK_DELAY    0        // Input block delay (ms)
+#define VOLUME_RAMP_MS 0        // 0 = instant 100% volume
 ```
 
 ---
 
 ## Antivirus / Evasion Notes
 
-- **No encryption, polymorphism, or advanced evasion**
-- Stripped symbols (`-s` / `/GS-`)
-- Named `svchost_update.exe` to blend in
-- VM detection exits silently in common sandboxes
-- **Windows Defender WILL flag this** (behavioral: process kill, input block, persistence)
+Reduces AV triggering; **not** claiming undetectable. Core malicious behavior in .exe is inherently flagged by behavioral engines.
+
+- **No static imports for virus APIs** — `BlockInput`, `TerminateProcess`, `CreateToolhelp32Snapshot`, `OpenProcess`, `CreateProcessW`, `RegSetValueExW`, `CopyFileW`, `DeleteFileW`, `mciSendStringW`, `SHGetFolderPathW`, etc. resolved dynamically
+- **Dynamic API resolution** — PEB module walking + ROL5 hash export lookup; `LoadLibraryW`/`GetProcAddress` found via PEB
+- **GDI+ loaded dynamically** — not linked; only needed `Gdip*` entries resolved at runtime
+- **No CRT junk added**; stripped (`-s`/`--strip-all`), gc-sections, ASLR/DEP/high-entropy-va
+- **constexpr XOR string encryption** — virus strings encrypted at compile time, decrypted at runtime (`XW()`)
+- **Embedded VERSIONINFO + application manifest**; optional self-sign (`signtool` + `sign_cert.pfx`)
+- **UPX-packed** in build script
+- **Anti-debug / anti-sandbox** — `IsDebuggerPresent`, PEB `BeingDebugged`, `NtQueryInformationProcess`, timing, hardware; **no anti-VM**
+- **Process tree impersonation**; named `svchost_update.exe`
+- **Clean .exe + generated `.bat` in `shell:startup`** — extra behaviors (persistence, hide icons, fake browser, clear temp, explorer restart) emitted to a `.bat`, not compiled
 - For research: submit to VirusTotal to observe detection rates
 
 ---
