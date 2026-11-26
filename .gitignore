@@ -1,0 +1,55 @@
+# Build outputs
+*.exe
+*.obj
+*.o
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.pch
+*.ncb
+*.suo
+*.user
+*.aps
+*.res
+
+# MinGW toolchain (downloaded separately)
+mingw/
+mingw.zip
+
+# Large generated assets (regenerate with scripts/convert_assets.py)
+src/assets.h
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+out.txt
+err.txt
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# VM snapshots / disk images
+*.vmdk
+*.vdi
+*.vhd
+*.vhdx
+*.qcow2
+*.ova
+*.ovf
+
+# Backup
+*.bak
+*.orig
